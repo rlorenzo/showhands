@@ -1,8 +1,11 @@
-# ✋ Show of Hands
+# Show of Hands
 
-Dead-simple, ephemeral polling. Create a poll in under 15 seconds, throw the QR
+Dead-simple, ephemeral polling. Create a poll in seconds, throw the QR
 code on the table, everyone votes from their phone browser, results update
 live. **No accounts, for anyone, ever.** Polls self-destruct.
+
+Live at <https://showhands.rexlorenzo.com>. Bugs and ideas go to
+[GitHub issues](https://github.com/rlorenzo/showhands/issues).
 
 "Jackbox for decisions."
 
@@ -12,25 +15,27 @@ live. **No accounts, for anyone, ever.** Polls self-destruct.
 </p>
 
 <p align="center">
-  <em>Create · share · vote · a winner emerges, then it self-destructs.</em><br />
+  <em>Create, share, vote, and a winner emerges, then it self-destructs.</em><br />
   <a href="docs/media/demo-social.mp4">Watch the captioned 20-second cut</a>
 </p>
 
 ## What makes it different
 
 - **Proximity gate (optional).** The creator can require voters to be within
-  100 m – 5 km of where the poll was created. Voter coordinates are checked
-  in memory on the server and **never stored or logged** — only pass/fail.
+  100 m to 5 km of where the poll was created. Voter coordinates are checked
+  in memory on the server and **never stored or logged**, only pass/fail.
 - **Radical ephemerality.** Polls expire (1h / 4h / 24h / 7d), stay readable
   for a 24h grace window, then are hard-deleted along with every vote.
-- **Honest anonymity.** Anonymous mode means the server refuses to persist a
-  display name at all — not "we hide it in the UI."
+- **Honest anonymity.** In anonymous mode the server refuses to persist a
+  display name at all.
+- **Write-ins.** The creator can let voters add their own options, and can
+  remove one (for example an offensive write-in) without deleting the poll.
 
 ## Stack
 
 - [SvelteKit](https://svelte.dev/docs/kit) (Svelte 5, TypeScript) as a single
   Node server (`@sveltejs/adapter-node`)
-- SQLite via `better-sqlite3` — zero external services, data is disposable by
+- SQLite via `better-sqlite3` — zero external services, and data is disposable by
   design
 - Server-Sent Events for live results (automatic fallback to 3s polling)
 - Client-side QR generation (`qrcode`)
@@ -63,6 +68,10 @@ npm run build
 node build/index.js
 ```
 
+The public origin is fixed at build time (`paths.origin` in `vite.config.ts`).
+It defaults to `https://showhands.rexlorenzo.com`, so set `ORIGIN` when you run
+`npm run build` for your own domain.
+
 Configuration (all optional):
 
 | Env var            | Default                              | Purpose                            |
@@ -73,20 +82,20 @@ Configuration (all optional):
 | `ADDRESS_HEADER`   | none                                 | `X-Forwarded-For` behind a reverse proxy (with `XFF_DEPTH=1`); required in production unless `SHOWHANDS_NO_PROXY=1` |
 
 Deploys as one container (Fly.io, Railway, anything that runs Node). Mount a
-volume at `./data` if you want polls to survive restarts — losing them is
+volume at `./data` if you want polls to survive restarts. Losing them is
 acceptable by design.
 
-The production instance runs bare-metal on a shared DigitalOcean droplet at
-https://showhands.rexlorenzo.com (systemd + Caddy, no Docker): see `deploy/`
+The production instance runs bare-metal on a shared DigitalOcean droplet
+(systemd and Caddy, no Docker): see `deploy/`
 for the service unit, Caddy site block, env template, and the `deploy.sh`
 that CI runs over SSH on every push to `main`. `GET /healthz` exercises the
 database and returns `{"status":"ok","commit":"<sha>"}`, so the deploy gate can
 check which commit is live; point uptime monitors at it.
 
-## Anti-abuse posture (documented tradeoffs)
+## Anti-abuse posture
 
-- One vote per device via a signed random cookie. Incognito defeats it —
-  accepted; we will not fingerprint browsers.
+- One vote per device via a signed random cookie. Incognito defeats it.
+  That is accepted; we will not fingerprint browsers.
 - Geolocation can be spoofed by a motivated user. This is a social tool, not
   a secure election system.
 - Rate limits: 10 poll creations/IP/hour, 100 votes/IP/hour,
@@ -106,3 +115,8 @@ check which commit is live; point uptime monitors at it.
 | `/api/polls/:id/close`   | POST   | Close early (creator only)                                               |
 | `/api/polls/:id`         | PATCH  | Change geofence radius (creator only)                                    |
 | `/api/polls/:id`         | DELETE | Delete immediately (creator only)                                        |
+| `/api/polls/:id/options/:optionId` | DELETE | Remove one option, for example a write-in (creator only)       |
+
+## License
+
+MIT, see [LICENSE](LICENSE).
