@@ -5,7 +5,7 @@ export const QUESTION_MAX = 200;
 export const OPTION_MAX = 80;
 export const NAME_MAX = 40;
 export const OPTIONS_MIN = 2;
-export const OPTIONS_MAX = 8;
+export const OPTIONS_MAX = 12;
 /** Hard ceiling on options once voter write-ins are enabled. */
 export const WRITEIN_TOTAL_MAX = 20;
 
@@ -46,10 +46,15 @@ export function sanitizeText(raw: unknown, maxLength: number): string {
 	);
 }
 
+/** Sanitize each option and drop the empty ones. Callers enforce the count. */
+export function sanitizeOptions(raw: unknown[]): string[] {
+	return raw.map((o) => sanitizeText(o, OPTION_MAX)).filter((o) => o.length > 0);
+}
+
 export function isValidRadius(value: unknown): value is (typeof RADII_M)[number] {
 	return typeof value === 'number' && (RADII_M as readonly number[]).includes(value);
 }
 
 export function isValidExpiry(value: unknown): value is ExpiryKey {
-	return typeof value === 'string' && value in EXPIRY_CHOICES;
+	return typeof value === 'string' && Object.hasOwn(EXPIRY_CHOICES, value);
 }

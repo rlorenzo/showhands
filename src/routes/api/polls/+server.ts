@@ -8,10 +8,10 @@ import {
 	EXPIRY_CHOICES,
 	isValidExpiry,
 	isValidRadius,
-	OPTION_MAX,
 	OPTIONS_MAX,
 	OPTIONS_MIN,
 	QUESTION_MAX,
+	sanitizeOptions,
 	sanitizeText
 } from '#lib/validation.js';
 import type { RequestHandler } from './$types';
@@ -34,11 +34,10 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress,
 		return json({ error: 'Question is required.' }, { status: 400 });
 	}
 
-	const rawOptions = Array.isArray(body.options) ? body.options : [];
-	const options = rawOptions
-		.map((o) => sanitizeText(o, OPTION_MAX))
-		.filter((o) => o.length > 0)
-		.slice(0, OPTIONS_MAX);
+	const options = sanitizeOptions(Array.isArray(body.options) ? body.options : []).slice(
+		0,
+		OPTIONS_MAX
+	);
 	if (options.length < OPTIONS_MIN) {
 		return json({ error: `At least ${OPTIONS_MIN} options are required.` }, { status: 400 });
 	}

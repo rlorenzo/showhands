@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { EXPIRY_CHOICES, type ExpiryKey, RADII_M } from '#lib/validation.js';
 
 	let {
@@ -23,8 +24,13 @@
 
 	let geoError = $state('');
 	let locating = $state(false);
+	// Bumped per request and on destroy, so a location answer that arrives after
+	// the toggle or the draft changed (the parent remounts this on handoff) is ignored.
+	let request = 0;
+	onDestroy(() => request++);
 
 	function toggleGeofence() {
+		const id = ++request;
 		geoError = '';
 		if (geofenceOn) {
 			geofenceOn = false;
@@ -38,6 +44,7 @@
 		locating = true;
 		navigator.geolocation.getCurrentPosition(
 			(pos) => {
+				if (id !== request) return;
 				coords = {
 					lat: pos.coords.latitude,
 					lng: pos.coords.longitude,
@@ -47,6 +54,7 @@
 				locating = false;
 			},
 			() => {
+				if (id !== request) return;
 				geoError =
 					'Location was denied, so the proximity limit can’t be set. The poll will work without it.';
 				locating = false;
@@ -184,7 +192,9 @@
 					aria-hidden="true"
 				>
 					{#each mapView.tiles as tile (tile)}
-						<img src={tile} alt="" width="256" height="256" />
+						<!-- lazy: browsers skip lazy images under display:none, so no location-bearing
+						     tile requests go out while Settings is collapsed. -->
+						<img src={tile} alt="" width="256" height="256" loading="lazy" />
 					{/each}
 				</div>
 				<svg class="map-overlay" viewBox="0 0 256 192" aria-hidden="true">

@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { onDestroy } from 'svelte';
 	import PollSettings from '#lib/components/PollSettings.svelte';
 	import Seo from '#lib/components/Seo.svelte';
+	import { parseHandoff } from '#lib/handoff.js';
 	import {
 		DEFAULT_EXPIRY,
 		type ExpiryKey,
@@ -26,6 +28,9 @@
 	let radiusM = $state<number>(250);
 	let coords = $state<{ lat: number; lng: number; accuracy: number } | null>(null);
 
+	let draft = $state(0);
+	let mounted = true;
+	onDestroy(() => (mounted = false));
 	let joinCode = $state('');
 	let submitting = $state(false);
 	let submitError = $state('');
@@ -46,8 +51,38 @@
 		if (options.length > OPTIONS_MIN) options = options.filter((_, idx) => idx !== i);
 	}
 
-	async function create(e: SubmitEvent) {
-		e.preventDefault();
+	// Another app can hand over a drafted poll in the URL fragment. Clear it
+	// first, so a refresh or Back can't create the same poll twice. A hash-only
+	// change while this page is open skips afterNavigate, hence hashchange too.
+	// While a create is in flight, leave a newer handoff in the URL but register
+	// its entry with the router (a raw hash change has no router metadata, so
+	// Back to it would only swap the URL): if the create succeeds, Back re-mounts
+	// this page and applies it; if it fails, create() applies it right away.
+	function applyHandoff() {
+		const handoff = parseHandoff(location.hash);
+		if (!handoff) return;
+		if (submitting) {
+			void replaceState(location.href, {});
+			return;
+		}
+		replaceState(resolve('/'), {});
+		submitError = ''; // an earlier failure belongs to the form being replaced
+		({ question, options, resultsVisibility, expiry } = handoff);
+		// Settings the link can't carry go back to defaults, so a previous draft's
+		// geofence or toggles never leak into the handed-over poll.
+		isAnonymous = true;
+		allowMulti = false;
+		allowWritein = false;
+		geofenceOn = false;
+		radiusM = 250;
+		coords = null;
+		draft++; // remounts PollSettings, dropping any pending location request
+		if (handoff.create) void create();
+	}
+	afterNavigate(applyHandoff);
+
+	async function create(e?: SubmitEvent) {
+		e?.preventDefault();
 		if (!canSubmit) return;
 		submitting = true;
 		submitError = '';
@@ -67,17 +102,22 @@
 				})
 			});
 			const data = await res.json();
-			if (!res.ok) {
-				submitError = data.error ?? 'Something went wrong. Try again.';
-				submitting = false;
-				return;
-			}
+			if (!res.ok) return fail(data.error ?? 'Something went wrong. Try again.');
+			// Covers a handoff whose hashchange hasn't been handled yet.
+			if (parseHandoff(location.hash)) replaceState(location.href, {});
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() is used; the rule can't see it through the query-string concatenation
 			await goto(`${resolve('/p/[id]', { id: data.id })}?new=1`);
 		} catch {
-			submitError = 'Network error. Try again.';
-			submitting = false;
+			fail('Network error. Try again.');
 		}
+	}
+
+	// Back on the form: a handoff that arrived mid-create replaces this draft now.
+	function fail(message: string) {
+		submitError = message;
+		submitting = false;
+		// A create that fails after the user left must not touch the next page's URL.
+		if (mounted) applyHandoff();
 	}
 
 	function join(e: SubmitEvent) {
@@ -86,6 +126,8 @@
 		if (code.length === 4) goto(resolve('/p/[id]', { id: code }));
 	}
 </script>
+
+<svelte:window onhashchange={applyHandoff} />
 
 <Seo
 	title="Show of Hands - instant polls for people nearby"
@@ -140,18 +182,21 @@
 		Settings {showSettings ? '▴' : '▾'}
 	</button>
 
-	{#if showSettings}
-		<PollSettings
-			bind:isAnonymous
-			bind:allowMulti
-			bind:allowWritein
-			bind:resultsVisibility
-			bind:expiry
-			bind:geofenceOn
-			bind:radiusM
-			bind:coords
-		/>
-	{/if}
+	<!-- Hidden, not unmounted, so collapsing Settings keeps a pending location request. -->
+	<div hidden={!showSettings}>
+		{#key draft}
+			<PollSettings
+				bind:isAnonymous
+				bind:allowMulti
+				bind:allowWritein
+				bind:resultsVisibility
+				bind:expiry
+				bind:geofenceOn
+				bind:radiusM
+				bind:coords
+			/>
+		{/key}
+	</div>
 
 	{#if submitError}
 		<p class="error-text">{submitError}</p>
