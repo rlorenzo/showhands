@@ -44,6 +44,7 @@ describe('validators', () => {
 	it('accepts only known expiry keys', () => {
 		for (const key of Object.keys(EXPIRY_CHOICES)) expect(isValidExpiry(key)).toBe(true);
 		expect(isValidExpiry('2h')).toBe(false);
+		expect(isValidExpiry('constructor')).toBe(false);
 		expect(isValidExpiry(3600)).toBe(false);
 	});
 

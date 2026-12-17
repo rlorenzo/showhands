@@ -117,6 +117,28 @@ check which commit is live; point uptime monitors at it.
 | `/api/polls/:id`         | DELETE | Delete immediately (creator only)                                        |
 | `/api/polls/:id/options/:optionId` | DELETE | Remove one option, for example a write-in (creator only)       |
 
+## Hand off a poll from another app
+
+Link to the home page with a drafted poll in the URL fragment:
+
+```text
+https://showhands.rexlorenzo.com/#q=Best+speech%3F&o=Ana&o=Ben&results=after_close&expiry=1h&create=1
+```
+
+| Key       | Meaning                                                              |
+| --------- | -------------------------------------------------------------------- |
+| `q`       | Question (required)                                                  |
+| `o`       | One option; repeat it 2 to 12 times                                  |
+| `results` | `live` (default) or `after_close`                                    |
+| `expiry`  | `1h`, `4h`, `24h` (default) or `7d`                                  |
+| `create`  | `1` creates the poll at once; otherwise the form is only filled in   |
+
+The person who opens the link is the poll's creator. The fragment never reaches
+the server, so option text stays out of access logs. With more than 12 options
+the form is filled with the first 12 and nothing is created; the same goes for
+text longer than the form allows, duplicate options, or an unknown `results` or
+`expiry` value (the form shows the default instead).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

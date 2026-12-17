@@ -37,6 +37,109 @@ async function newVoter(browser: Browser, pollId: string): Promise<Page> {
 	return page;
 }
 
+test.describe('Handoff from another app', () => {
+	const hash = '#q=Best+speech%3F&o=Ana&o=Ben&results=after_close&expiry=1h&create=1';
+
+	test('one link creates the poll, owned by whoever opened it', async ({ page }) => {
+		await page.goto(`/${hash}`);
+		await page.waitForURL(/\/p\/[A-Z2-9]{4}$/);
+		await expect(page.getByRole('heading', { name: 'Best speech?' })).toBeVisible();
+		await expect(page.locator('.code')).toHaveText(page.url().slice(-4));
+
+		// Back lands on a clean form rather than creating a second poll
+		await page.goBack();
+		await expect(page).toHaveURL('/');
+		await expect(page.getByRole('button', { name: 'Create poll' })).toBeVisible();
+	});
+
+	test('without create=1 it only fills in the form', async ({ page }) => {
+		await page.goto(`/${hash.replace('&create=1', '')}`);
+		await expect(page.getByLabel('Poll question')).toHaveValue('Best speech?');
+		await expect(page.getByRole('textbox', { name: 'Option 2', exact: true })).toHaveValue('Ben');
+		await expect(page).toHaveURL('/');
+	});
+
+	test('fills the form when the home page is already open', async ({ page }) => {
+		await page.goto('/');
+		await page.evaluate((h) => (location.hash = h), hash.replace('&create=1', ''));
+		await expect(page.getByLabel('Poll question')).toHaveValue('Best speech?');
+		await expect(page).toHaveURL('/');
+	});
+
+	test('a handoff that arrives mid-create is waiting on Back', async ({ page }) => {
+		let release!: () => void;
+		const held = new Promise<void>((r) => (release = r));
+		await page.route('/api/polls', async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.goto('/');
+		await page.getByLabel('Poll question').fill('First');
+		await page.getByRole('textbox', { name: 'Option 1', exact: true }).fill('X');
+		await page.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Y');
+		await page.getByRole('button', { name: 'Create poll' }).click();
+		await expect(page.getByRole('button', { name: 'Creating…' })).toBeVisible();
+		await page.evaluate(() => (location.hash = '#q=Second&o=A&o=B'));
+		release();
+		await page.waitForURL(/\/p\/[A-Z2-9]{4}/);
+
+		await page.goBack();
+		await expect(page.getByLabel('Poll question')).toHaveValue('Second');
+		await expect(page).toHaveURL('/');
+	});
+
+	test('a handoff that arrives while the new poll page loads is waiting on Back', async ({
+		page
+	}) => {
+		let release!: () => void;
+		const held = new Promise<void>((r) => (release = r));
+		let loading!: () => void;
+		const pollLoading = new Promise<void>((r) => (loading = r));
+		await page.route('**/p/*/__data.json*', async (route) => {
+			loading();
+			await held;
+			await route.continue();
+		});
+		await page.goto('/');
+		await page.getByLabel('Poll question').fill('First');
+		await page.getByRole('textbox', { name: 'Option 1', exact: true }).fill('X');
+		await page.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Y');
+		await page.getByRole('button', { name: 'Create poll' }).click();
+		await pollLoading;
+		await page.evaluate(() => (location.hash = '#q=Second&o=A&o=B'));
+		await page.evaluate(() => new Promise((r) => setTimeout(r, 50))); // let hashchange run
+		release();
+		await page.waitForURL(/\/p\/[A-Z2-9]{4}/);
+
+		await page.goBack();
+		await expect(page.getByLabel('Poll question')).toHaveValue('Second');
+		await expect(page).toHaveURL('/');
+	});
+
+	test('a handoff that arrives mid-create replaces the draft if the create fails', async ({
+		page
+	}) => {
+		let release!: () => void;
+		const held = new Promise<void>((r) => (release = r));
+		await page.route('/api/polls', async (route) => {
+			await held;
+			await route.fulfill({ status: 429, json: { error: 'Slow down.' } });
+		});
+		await page.goto('/');
+		await page.getByLabel('Poll question').fill('First');
+		await page.getByRole('textbox', { name: 'Option 1', exact: true }).fill('X');
+		await page.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Y');
+		await page.getByRole('button', { name: 'Create poll' }).click();
+		await expect(page.getByRole('button', { name: 'Creating…' })).toBeVisible();
+		await page.evaluate(() => (location.hash = '#q=Second&o=A&o=B'));
+		release();
+
+		await expect(page.getByLabel('Poll question')).toHaveValue('Second');
+		await expect(page).toHaveURL('/');
+		await expect(page.getByText('Slow down.')).toHaveCount(0);
+	});
+});
+
 test.describe('Flow A: create', () => {
 	test('creates a poll and shows share panel with QR and code', async ({ page }) => {
 		const id = await createPoll(page, {
